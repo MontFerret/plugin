@@ -1,0 +1,226 @@
+syntax = "proto3";
+
+package ferret.plugin.v1;
+
+option go_package = "github.com/MontFerret/plugin/pkg/protocol;protocol";
+
+service Plugin {
+  // Initial handshake and protocol negotiation.
+  rpc Handshake(HandshakeRequest) returns (HandshakeResponse);
+
+  // Returns metadata about plugin functions.
+  rpc Describe(DescribeRequest) returns (DescribeResponse);
+
+  // Invokes an exported function.
+  rpc Invoke(InvokeRequest) returns (InvokeResponse);
+
+  // Performs an operation on a remote handle.
+  rpc Operate(OperateRequest) returns (OperateResponse);
+
+  // Releases one or more remote handles.
+  rpc Release(ReleaseRequest) returns (ReleaseResponse);
+
+  // Optional health probe.
+  rpc Health(HealthRequest) returns (HealthResponse);
+
+  // Graceful shutdown.
+  rpc Shutdown(ShutdownRequest) returns (ShutdownResponse);
+}
+
+message HandshakeRequest {
+  uint32 protocol_version = 1;
+  string runtime_version = 2;
+}
+
+message HandshakeResponse {
+  uint32 protocol_version = 1;
+  string plugin_name = 2;
+  string plugin_version = 3;
+  string plugin_sdk_version = 4;
+  repeated string capabilities = 5;
+  Error error = 100;
+}
+
+message DescribeRequest {}
+
+message DescribeResponse {
+  PluginInfo plugin = 1;
+  repeated FunctionInfo functions = 2;
+  Error error = 100;
+}
+
+message PluginInfo {
+  string name = 1;
+  string version = 2;
+  string description = 3;
+  repeated string capabilities = 4;
+}
+
+message FunctionInfo {
+  string name = 1;         // e.g. "CSV::READ"
+  string summary = 2;
+  repeated Parameter parameters = 3;
+  TypeInfo returns = 4;
+}
+
+message InvokeRequest {
+  string export_name = 1;
+  repeated Value args = 2;
+  map<string, Value> kwargs = 3;
+  CallContext context = 4;
+}
+
+message InvokeResponse {
+  Value result = 1;
+  Error error = 100;
+}
+
+message OperateRequest {
+  uint64 handle_id = 1;
+  Operation operation = 2;
+}
+
+message OperateResponse {
+  oneof result {
+    Value value = 1;
+    IterationResult iteration = 2;
+  }
+  Error error = 100;
+}
+
+message IterationResult {
+  repeated Value items = 1;
+  bool done = 2;
+}
+
+message Operation {
+  oneof kind {
+    GetMember get_member = 1;
+    CallMethod call_method = 2;
+    IterNext iter_next = 3;
+    Close close = 4;
+  }
+}
+
+message GetMember {
+  string name = 1;
+}
+
+message CallMethod {
+  string name = 1;
+  repeated Value args = 2;
+  map<string, Value> kwargs = 3;
+}
+
+message IterNext {
+  uint32 count = 1; // 0 or 1 can mean "default single item"
+}
+
+message Close {}
+
+message ReleaseRequest {
+  repeated uint64 handle_ids = 1;
+}
+
+message ReleaseResponse {
+  repeated ReleaseResult results = 1;
+}
+
+message ReleaseResult {
+  uint64 handle_id = 1;
+  Error error = 100;
+}
+
+message CallContext {
+  string request_id = 1;
+  map<string, string> metadata = 2;
+}
+
+message Parameter {
+  string name = 1;
+  bool required = 2;
+  TypeInfo type = 3;
+  string summary = 4;
+}
+
+message Value {
+  oneof kind {
+    NullValue null_value = 1;
+    bool bool_value = 2;
+    int64 int_value = 3;
+    double float_value = 4;
+    string string_value = 5;
+    bytes bytes_value = 6;
+    ArrayValue array_value = 7;
+    ObjectValue object_value = 8;
+    HandleValue handle_value = 9;
+  }
+}
+
+message NullValue {}
+
+message ArrayValue {
+  repeated Value values = 1;
+}
+
+message ObjectValue {
+  repeated ObjectEntry entries = 1;
+}
+
+message ObjectEntry {
+  string key = 1;
+  Value value = 2;
+}
+
+message HandleValue {
+  uint64 id = 1;
+  string kind = 2;
+  repeated HandleCapability capabilities = 3;
+  bool releasable = 4;
+  map<string, string> metadata = 5;
+}
+
+enum HandleCapability {
+  HANDLE_CAPABILITY_UNSPECIFIED = 0;
+  HANDLE_CAPABILITY_GET_MEMBER = 1;
+  HANDLE_CAPABILITY_CALL_METHOD = 2;
+  HANDLE_CAPABILITY_ITERATE = 3;
+  HANDLE_CAPABILITY_CLOSE = 4;
+}
+
+message TypeInfo {
+  string name = 1;
+  string description = 2;
+}
+
+message HealthRequest {}
+
+message HealthResponse {
+  HealthStatus status = 1;
+  Error error = 100;
+}
+
+enum HealthStatus {
+  HEALTH_STATUS_UNSPECIFIED = 0;
+  HEALTH_STATUS_OK = 1;
+  HEALTH_STATUS_DEGRADED = 2;
+  HEALTH_STATUS_FAILED = 3;
+}
+
+message ShutdownRequest {}
+
+message ShutdownResponse {
+  Error error = 100;
+}
+
+message Error {
+  string code = 1;      // e.g. "NOT_FOUND", "INVALID_ARGUMENT", "INTERNAL"
+  string message = 2;
+  bool retryable = 3;
+  repeated ErrorDetail details = 4;
+}
+
+message ErrorDetail {
+  string key = 1;
+  string value = 2;
+}
