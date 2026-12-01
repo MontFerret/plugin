@@ -4,6 +4,9 @@ package ferret.plugin.v1;
 
 option go_package = "github.com/MontFerret/plugin/pkg/protocol;protocol";
 
+service Host {}
+
+
 service Plugin {
   // Initial handshake and protocol negotiation.
   rpc Handshake(HandshakeRequest) returns (HandshakeResponse);
