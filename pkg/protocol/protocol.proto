@@ -64,6 +64,7 @@ message FunctionInfo {
   string summary = 2;
   repeated Parameter parameters = 3;
   TypeInfo returns = 4;
+  bool variadic = 5;
 }
 
 message InvokeRequest {

@@ -4,7 +4,6 @@ import "github.com/MontFerret/ferret/v2/pkg/module"
 
 const (
 	defaultAddr       = "127.0.0.1:0"
-	protocolVersion   = uint32(1)
 	pluginSDKVersion  = "server/0.1.0"
 	capabilityInvoke  = "invoke"
 	capabilityHandles = "handles"

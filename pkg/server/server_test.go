@@ -190,17 +190,21 @@ func TestCodecRoundTripTransportValues(t *testing.T) {
 	}
 
 	for _, input := range inputs {
-		encoded, err := c.encode(ctx, input)
+		encoded, err := c.Encode(ctx, input)
 		if err != nil {
 			t.Fatalf("encode %T: %v", input, err)
 		}
 
-		decoded, err := c.decode(ctx, encoded)
+		decoded, err := c.Decode(ctx, encoded)
 		if err != nil {
 			t.Fatalf("decode %T: %v", input, err)
 		}
 
-		if runtime.CompareValues(input, decoded) != 0 {
+		order, err := runtime.CompareValues(ctx, input, decoded)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if order != 0 {
 			t.Fatalf("round trip %T = %v, want %v", input, decoded, input)
 		}
 	}
@@ -212,7 +216,7 @@ func TestCodecEncodesNonTransportableValuesAsHandles(t *testing.T) {
 	c := newCodec(handles)
 	state := &statefulValue{name: "state"}
 
-	encoded, err := c.encode(ctx, state)
+	encoded, err := c.Encode(ctx, state)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -226,7 +230,7 @@ func TestCodecEncodesNonTransportableValuesAsHandles(t *testing.T) {
 		t.Fatal("expected non-zero handle id")
 	}
 
-	decoded, err := c.decode(ctx, encoded)
+	decoded, err := c.Decode(ctx, encoded)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -310,7 +314,7 @@ func TestServerEndToEnd(t *testing.T) {
 
 	client := protocol.NewPluginClient(conn)
 
-	handshake, err := client.Handshake(ctx, &protocol.HandshakeRequest{ProtocolVersion: protocolVersion})
+	handshake, err := client.Handshake(ctx, &protocol.HandshakeRequest{ProtocolVersion: protocol.Version})
 	if err != nil {
 		t.Fatal(err)
 	}
