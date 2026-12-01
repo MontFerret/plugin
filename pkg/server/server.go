@@ -10,6 +10,7 @@ import (
 
 	"google.golang.org/grpc"
 
+	"github.com/MontFerret/plugin/internal/valuecodec"
 	"github.com/MontFerret/plugin/pkg/protocol"
 )
 
@@ -19,7 +20,7 @@ type Server struct {
 	host    *moduleHost
 	exports map[string]export
 	handles *handleRegistry
-	codec   *codec
+	codec   valuecodec.Codec
 
 	mu        sync.Mutex
 	grpc      *grpc.Server

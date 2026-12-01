@@ -11,6 +11,7 @@ import (
 	"github.com/MontFerret/ferret/v2/pkg/fs"
 	"github.com/MontFerret/ferret/v2/pkg/logging"
 	"github.com/MontFerret/ferret/v2/pkg/module"
+	ferretnet "github.com/MontFerret/ferret/v2/pkg/net"
 	"github.com/MontFerret/ferret/v2/pkg/runtime"
 )
 
@@ -26,6 +27,7 @@ type (
 		encoding *encoding.Registry
 		logger   logging.Logger
 		fs       fs.FileSystem
+		network  ferretnet.Network
 	}
 
 	moduleHost struct {
@@ -34,11 +36,20 @@ type (
 		encoding  *encoding.Registry
 		logger    logging.Logger
 		fs        fs.FileSystem
+		network   ferretnet.Network
 		hooks     *hookRegistry
 	}
 )
 
 func newModuleHost(modules []module.Module) (*moduleHost, error) {
+	logger, err := logging.New()
+	if err != nil {
+		return nil, err
+	}
+	network, err := ferretnet.New()
+	if err != nil {
+		return nil, err
+	}
 	rootFS, err := fs.New()
 	if err != nil {
 		return nil, err
@@ -49,15 +60,22 @@ func newModuleHost(modules []module.Module) (*moduleHost, error) {
 			library:  runtime.NewLibrary(),
 			params:   runtime.NewParams(),
 			encoding: encoding.NewRegistry(encodingjson.Default, encodingmsgpack.Default),
-			logger:   logging.New(),
+			logger:   logger,
+			network:  network,
 			fs:       rootFS,
 		},
 		hooks: newHookRegistry(),
 	}
 
+	// Release the host services after module close hooks, including on rollback.
+	boot.hooks.engine.OnClose(func() error {
+		ferretnet.CloseIdleNetworkConnections(network)
+		return rootFS.Close()
+	})
+
 	for _, mod := range modules {
 		if mod == nil {
-			return nil, fmt.Errorf("module cannot be nil")
+			return nil, errors.Join(fmt.Errorf("module cannot be nil"), boot.hooks.engine.runCloseHooks())
 		}
 
 		if err := mod.Register(boot); err != nil {
@@ -94,6 +112,7 @@ func newModuleHost(modules []module.Module) (*moduleHost, error) {
 		encoding:  boot.host.encoding.Clone(),
 		logger:    boot.host.logger,
 		fs:        boot.host.fs,
+		network:   network,
 		hooks:     hooks,
 	}, nil
 }
@@ -126,6 +145,8 @@ func (h *hostContext) FileSystem() fs.FileSystem {
 	return h.fs
 }
 
+func (h *hostContext) Network() ferretnet.Network { return h.network }
+
 func (h *moduleHost) runSession(ctx context.Context, fn func(context.Context) error) error {
 	runCtx, err := h.hooks.session.runBeforeRunHooks(ctx)
 	if err != nil {
@@ -143,6 +164,7 @@ func (h *moduleHost) extendContext(ctx context.Context) context.Context {
 	ctx = h.logger.WithContext(ctx)
 	ctx = encoding.WithRegistry(ctx, h.encoding)
 	ctx = fs.WithFileSystem(ctx, h.fs)
+	ctx = ferretnet.WithNetwork(ctx, h.network)
 
 	return ctx
 }

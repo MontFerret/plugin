@@ -8,6 +8,7 @@ import (
 
 	"github.com/MontFerret/ferret/v2/pkg/runtime"
 
+	"github.com/MontFerret/plugin/internal/valuecodec"
 	"github.com/MontFerret/plugin/pkg/protocol"
 )
 
@@ -18,14 +19,14 @@ type pluginService struct {
 
 func (s *pluginService) Handshake(_ context.Context, req *protocol.HandshakeRequest) (*protocol.HandshakeResponse, error) {
 	res := &protocol.HandshakeResponse{
-		ProtocolVersion:  protocolVersion,
+		ProtocolVersion:  protocol.Version,
 		PluginName:       s.cfg.Name,
 		PluginVersion:    s.cfg.Version,
 		PluginSdkVersion: pluginSDKVersion,
 		Capabilities:     append([]string(nil), s.cfg.Capabilities...),
 	}
 
-	if req.GetProtocolVersion() != 0 && req.GetProtocolVersion() != protocolVersion {
+	if req.GetProtocolVersion() != 0 && req.GetProtocolVersion() != protocol.Version {
 		res.Error = errorResponse(notSupported("protocol version %d is not supported", req.GetProtocolVersion()))
 	}
 
@@ -37,8 +38,9 @@ func (s *pluginService) Describe(context.Context, *protocol.DescribeRequest) (*p
 
 	for _, export := range s.exports {
 		info := &protocol.FunctionInfo{
-			Name:    export.name,
-			Returns: &protocol.TypeInfo{Name: runtime.UnknownTypeName},
+			Name:     export.name,
+			Variadic: export.arity < 0,
+			Returns:  &protocol.TypeInfo{Name: runtime.UnknownTypeName},
 		}
 
 		for _, name := range export.parameters() {
@@ -79,7 +81,7 @@ func (s *pluginService) Invoke(ctx context.Context, req *protocol.InvokeRequest)
 
 	args := make([]runtime.Value, 0, len(req.GetArgs()))
 	for _, arg := range req.GetArgs() {
-		decoded, err := s.codec.decode(ctx, arg)
+		decoded, err := s.codec.Decode(ctx, arg)
 		if err != nil {
 			return &protocol.InvokeResponse{Error: errorResponse(err)}, nil
 		}
@@ -97,7 +99,7 @@ func (s *pluginService) Invoke(ctx context.Context, req *protocol.InvokeRequest)
 		return &protocol.InvokeResponse{Error: errorResponse(err)}, nil
 	}
 
-	encoded, err := s.codec.encode(ctx, result)
+	encoded, err := s.codec.Encode(ctx, result)
 	if err != nil {
 		return &protocol.InvokeResponse{Error: errorResponse(err)}, nil
 	}
@@ -123,7 +125,7 @@ func (s *pluginService) Operate(ctx context.Context, req *protocol.OperateReques
 			return &protocol.OperateResponse{Error: errorResponse(err)}, nil
 		}
 
-		return &protocol.OperateResponse{Result: &protocol.OperateResponse_Value{Value: nullValue()}}, nil
+		return &protocol.OperateResponse{Result: &protocol.OperateResponse_Value{Value: valuecodec.Null()}}, nil
 	default:
 		return &protocol.OperateResponse{Error: errorResponse(invalidArgument("operation is required"))}, nil
 	}
@@ -147,7 +149,7 @@ func (s *pluginService) operateGetMember(ctx context.Context, entry *handleEntry
 		return &protocol.OperateResponse{Error: errorResponse(err)}, nil
 	}
 
-	encoded, err := s.codec.encode(ctx, value)
+	encoded, err := s.codec.Encode(ctx, value)
 	if err != nil {
 		return &protocol.OperateResponse{Error: errorResponse(err)}, nil
 	}
@@ -174,7 +176,7 @@ func (s *pluginService) operateCallMethod(ctx context.Context, entry *handleEntr
 
 	args := make([]runtime.Value, 0, len(op.GetArgs()))
 	for _, arg := range op.GetArgs() {
-		decoded, err := s.codec.decode(ctx, arg)
+		decoded, err := s.codec.Decode(ctx, arg)
 		if err != nil {
 			return &protocol.OperateResponse{Error: errorResponse(err)}, nil
 		}
@@ -186,7 +188,7 @@ func (s *pluginService) operateCallMethod(ctx context.Context, entry *handleEntr
 		return &protocol.OperateResponse{Error: errorResponse(err)}, nil
 	}
 
-	encoded, err := s.codec.encode(ctx, value)
+	encoded, err := s.codec.Encode(ctx, value)
 	if err != nil {
 		return &protocol.OperateResponse{Error: errorResponse(err)}, nil
 	}
@@ -223,7 +225,7 @@ func (s *pluginService) operateIterNext(ctx context.Context, entry *handleEntry,
 			return &protocol.OperateResponse{Error: errorResponse(err)}, nil
 		}
 
-		encoded, err := s.codec.encode(ctx, item)
+		encoded, err := s.codec.Encode(ctx, item)
 		if err != nil {
 			return &protocol.OperateResponse{Error: errorResponse(err)}, nil
 		}
